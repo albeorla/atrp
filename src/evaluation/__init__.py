@@ -17,6 +17,10 @@ from evaluation.baseline_comparison import (
     BaselineComparison,
     compare_against_baselines,
 )
+from evaluation.gauntlet import (
+    GauntletResult,
+    run_gauntlet,
+)
 from evaluation.research_gate import (
     ConditionResult,
     ResearchConstraints,
@@ -31,6 +35,8 @@ from evaluation.statistical_paper_gate import (
 __all__ = [
     "BaselineComparison",
     "compare_against_baselines",
+    "GauntletResult",
+    "run_gauntlet",
     "ConditionResult",
     "ResearchConstraints",
     "ResearchGateResult",
