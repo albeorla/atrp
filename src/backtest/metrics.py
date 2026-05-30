@@ -13,13 +13,17 @@ The single most important honesty rule lives here. The platform's PRIMARY
 ranking number is the deflated Sharpe ratio NET OF REALISTIC COSTS - a Sharpe
 that has been knocked down to account for how many strategies/parameter sets were
 tried, because trying enough things guarantees something looks good by luck. That
-deflation estimator is a LATER stage (it needs the registry's effective-trial
-count). So ``dsr_adjusted_sharpe`` is deliberately returned as ``None`` and
-documented as NOT YET COMPUTED. We do NOT fabricate a deflated Sharpe number,
-because a made-up "the strategy survived multiple-testing" claim is exactly the
-overclaim this whole platform exists to catch. The raw, net-of-costs Sharpe we
-DO compute (``sharpe_net_costs``) is an INPUT to that later deflation, never a
-substitute for it.
+deflation needs the registry's effective-trial count, which is only known at the
+DECISION layer (not here, where one backtest has no idea how many sibling trials
+were run). So ``dsr_adjusted_sharpe`` is deliberately returned as ``None`` here and
+documented as NOT COMPUTED AT THIS LAYER. The actual deflated Sharpe is computed in
+``validation.significance`` (Stage 9): it takes this bundle's ``sharpe_net_costs``,
+de-annualizes it, and feeds it to ``validation.deflated_sharpe`` with the
+correlation-aware effective-trial count from ``registry.effective_trials``. We do
+NOT fabricate a deflated Sharpe number here, because a made-up "the strategy
+survived multiple-testing" claim is exactly the overclaim this whole platform
+exists to catch. The raw, net-of-costs Sharpe we DO compute (``sharpe_net_costs``)
+is an INPUT to that deflation, never a substitute for it.
 
 The other metrics (max drawdown, turnover, concentration, trade count, profit
 factor, exposure) are HARD-CONSTRAINT REPORTS, not score addends - the promotion
@@ -445,10 +449,12 @@ def compute_metrics(
     The primary ranking metric the platform uses everywhere is the DEFLATED
     Sharpe ratio net of realistic costs - a Sharpe knocked down for how many
     strategies were tried. That deflation needs the registry's effective-trial
-    count and arrives in a later stage (Stage 9). Until then we refuse to put a
-    number there, because a fabricated "survived multiple testing" figure is
-    precisely the overclaim this platform exists to reject. The raw net-of-costs
-    Sharpe we report (``sharpe_net_costs``) is an INPUT to that future deflation,
+    count, which is only known at the decision layer, so it is computed in
+    ``validation.significance`` (Stage 9), not here. This bundle keeps the field
+    ``None`` because one backtest cannot know how many sibling trials were run; we
+    refuse to put a number there, because a fabricated "survived multiple testing"
+    figure is precisely the overclaim this platform exists to reject. The raw
+    net-of-costs Sharpe we report (``sharpe_net_costs``) is an INPUT to that deflation,
     not a replacement for it.
 
     The remaining metrics (max drawdown, turnover, concentration, trade count,
