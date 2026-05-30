@@ -300,6 +300,75 @@ class TrialRegistry:
         self.conn.commit()
         return decision.decision_id
 
+    def _row_to_decision(self, row: sqlite3.Row) -> Decision:
+        """Rebuild a :class:`Decision` from a ``decisions`` row.
+
+        Parses the ``evidence_json`` TEXT column back to a Python object and
+        casts ``alpha_spent`` to ``float`` so the reconstructed dataclass is
+        byte-equivalent in shape to what was logged. This is the read side the
+        reproducibility audit relies on: the recorded verdict plus the stored
+        evidence must be enough to re-derive the GO/NO-GO call.
+        """
+        return Decision(
+            experiment_id=row["experiment_id"],
+            verdict=row["verdict"],
+            gate=row["gate"],
+            rationale=row["rationale"],
+            decision_id=row["decision_id"],
+            prereg_id=row["prereg_id"],
+            evidence_json=_loads(row["evidence_json"]),
+            alpha_spent=float(row["alpha_spent"]),
+            created_at=row["created_at"],
+        )
+
+    def get_decision(self, decision_id: str) -> Decision:
+        """Fetch one decision by id; raise :class:`RegistryError` if not found."""
+        row = self.conn.execute(
+            "SELECT * FROM decisions WHERE decision_id = ?", (decision_id,)
+        ).fetchone()
+        if row is None:
+            raise RegistryError(f"no decision with id {decision_id!r}")
+        return self._row_to_decision(row)
+
+    @staticmethod
+    def _decision_filter_clause(filters: dict[str, Any]) -> tuple[str, list[Any]]:
+        """Build a parameterized WHERE clause from simple equality filters.
+
+        Only the scalar decision columns a reviewer would slice on are accepted
+        as filter keys (``experiment_id`` / ``verdict`` / ``gate`` /
+        ``prereg_id``); this keeps the query safe and predictable. Unknown keys
+        raise to surface typos, mirroring the trials filter style.
+        """
+        allowed = {
+            "experiment_id",
+            "verdict",
+            "gate",
+            "prereg_id",
+        }
+        clauses: list[str] = []
+        values: list[Any] = []
+        for key, value in filters.items():
+            if key not in allowed:
+                raise RegistryError(f"unknown decision filter {key!r}")
+            clauses.append(f"{key} = ?")
+            values.append(value)
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        return where, values
+
+    def list_decisions(self, **filters: Any) -> list[Decision]:
+        """Return decisions matching equality filters, oldest first.
+
+        Optionally narrowed by any of ``experiment_id`` / ``verdict`` / ``gate``
+        / ``prereg_id``. Ordered ``created_at`` ascending then ``decision_id``
+        ascending so a reviewer reads decisions in the order they were made.
+        """
+        where, values = self._decision_filter_clause(filters)
+        rows = self.conn.execute(
+            f"SELECT * FROM decisions{where} ORDER BY created_at ASC, decision_id ASC",
+            values,
+        ).fetchall()
+        return [self._row_to_decision(r) for r in rows]
+
     # -------------------------------------------------- pre-registration (thin)
 
     def create_preregistration(self, p: PreRegistration) -> str:
