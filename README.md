@@ -17,7 +17,7 @@ even then the highest rung this build can reach is paper trading (simulated
 money), never real money.
 
 This README is the front door. It explains what the platform is for, how the
-project is laid out, what exists today, and how to run the foundation tests.
+project is laid out, what exists today, and how to set up and run its tests.
 
 ---
 
@@ -72,7 +72,7 @@ disabled-live policy and what flipping it would require is in
 Top-level layout:
 
 ```
-finsys/
+atrp/
   README.md            # this file
   pyproject.toml       # packaging + pytest config (Python >= 3.11)
   .env.example         # example environment file (no live keys, on purpose)
@@ -113,47 +113,83 @@ see `docs/architecture.md` for what each domain does.
 
 ---
 
-## Current status: Stage 0 (foundation)
+## Current status: built through the paper-trading ceiling
 
-The project is at its foundation stage. Following the foundation altitude rule in
-`docs/architecture.md`, only some packages carry authored code today; the rest are
-specified as documented contracts and will be built when their stage arrives.
+The platform is now built and tested end to end, all the way up to its highest
+permitted rung (paper trading). A candidate strategy can be run through the entire
+disciplined pipeline and receive an honest GO / NO-GO verdict backed by logged
+evidence.
 
-- Real, tested code now: the reproducibility spine (`src/core/`), the config
-  freeze-and-hash layer (`src/config/`), and the shared logbook with its
-  fail-closed guard and error budget (`src/registry/`). These are stdlib-only on
-  their tested paths, so the foundation suite runs with nothing installed but
-  `pytest`.
-- Interface-level code now: the data source guard and snapshot contract
-  (`src/data/`), the no-future feature interface (`src/features/`), and the
-  strategy base class and registry (`src/strategies/`).
-- Documented contract only now: backtest, execution, optimization, validation,
-  portfolio, risk, machine learning, live, and monitoring.
+What carries real, tested code today:
+
+- The reproducibility spine, the config freeze-and-hash layer, and the shared
+  logbook with its fail-closed guard and family-wise error budget (`src/core/`,
+  `src/config/`, `src/registry/`).
+- Data ingestion with a content-hashed snapshot contract, point-in-time features,
+  and the strategy base class and registry (`src/data/`, `src/features/`,
+  `src/strategies/`).
+- The honest backtest engine with realistic costs and no-fantasy fills, the
+  walk-forward optimizer, and the capacity / market-impact layer (`src/backtest/`,
+  `src/optimization/`, `src/execution/`).
+- The rejection machinery: leakage / shuffle / pure-noise canaries, probability of
+  backtest overfitting (PBO), the deflated Sharpe ratio on correlation-aware
+  effective trials, parameter-neighborhood robustness, realistic-cost survival,
+  and the locked holdout with its pay-to-peek budget (`src/validation/`,
+  `src/backtest/`).
+- Portfolio construction under hard constraints, the pre-trade risk gate and kill
+  switch, and paper trading with signal parity behind the live-disabled guard
+  (`src/portfolio/`, `src/risk/`, `src/live/`).
+- The promotion gates and the end-to-end orchestrator (`src/evaluation/`): a
+  research gate and a statistical paper gate that fold all the evidence into one
+  verdict, and `run_gauntlet()` in `src/evaluation/gauntlet.py`, which runs a
+  single candidate through the whole pipeline in disciplined order. The capstone
+  test (`tests/test_end_to_end_capstone.py`) proves a planted edge clears both
+  gates while pure noise is refused.
+
+Not yet built or off by design: machine learning stays off until it beats the
+non-ML walk-forward system (`src/ml/`, `ML_ENABLED = False`), real-money trading
+is disabled (`src/live/`, `LIVE_TRADING_ENABLED = False`), and the monitoring UI
+(`src/monitoring/`, `dashboard/`) is still a placeholder.
 
 ---
 
-## How to run the foundation tests
+## How to set up and run the tests
 
-The foundation suite is stdlib-only and needs no install step - the source tree
-is imported directly via the test path configured in `pyproject.toml`. From the
-repo root, set the source path and run pytest:
+The platform now spans every stage through paper trading, so the full test suite
+needs numpy, pandas, and PyYAML (the original foundation modules remain
+stdlib-only). From the repo root, create a virtual environment, install the
+project with its dev extras, and run pytest:
 
 ```
-cd finsys
-PYTHONPATH=src python3 -m pytest -q
+cd atrp
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+pytest
 ```
 
-(If you have installed the dev extras, `pytest -q` alone also works, since
-`pyproject.toml` already sets `pythonpath = ["src"]`. Heavier dependencies such as
-numpy, pandas, and PyYAML are for later stages and are not needed to run the
-foundation tests.)
+The source tree is imported directly via `pythonpath = ["src"]` in
+`pyproject.toml`, so no separate `PYTHONPATH` is needed once the package is
+installed. Many guards are also exercised under assertion-stripping mode
+(`python -O -m pytest`) to prove they raise real errors instead of relying on
+`assert`.
 
 ---
 
-## Where to resume
+## Where to start reading
 
 Start with `docs/foundation_charter.md` for the binding contract, then
 `docs/architecture.md` for the system map and `docs/data_flow.md` for the
-pipeline. The next concrete action for a contributor is to run the foundation
-test suite above and read `docs/global_trial_registry.md` to understand the
-shared logbook that everything else depends on.
+pipeline. To see the whole thing work, read `run_gauntlet()` in
+`src/evaluation/gauntlet.py` and the end-to-end capstone in
+`tests/test_end_to_end_capstone.py`, which runs one candidate through every gate.
+`docs/global_trial_registry.md` explains the shared logbook that all the
+downstream statistics depend on.
+
+---
+
+## License
+
+Released under the MIT License; see `LICENSE`. This is research and educational
+software for evaluating trading strategies in simulation only - it is not
+financial advice, and by design it cannot place real-money orders.
