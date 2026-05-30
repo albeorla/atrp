@@ -23,6 +23,10 @@ from evaluation.research_gate import (
     ResearchGateResult,
     evaluate_research_gate,
 )
+from evaluation.statistical_paper_gate import (
+    StatisticalPaperGateResult,
+    evaluate_statistical_paper_gate,
+)
 
 __all__ = [
     "BaselineComparison",
@@ -31,4 +35,6 @@ __all__ = [
     "ResearchConstraints",
     "ResearchGateResult",
     "evaluate_research_gate",
+    "StatisticalPaperGateResult",
+    "evaluate_statistical_paper_gate",
 ]
