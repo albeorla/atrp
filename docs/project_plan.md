@@ -168,12 +168,27 @@ research-only build.
 
 ## Where to resume
 
-We are at Stage 0. The next concrete action is to finish the foundation: confirm
-the Global Trial Registry schema and API are implemented and tested
-(`src/registry/`), confirm the reproducibility metadata capture works
-(`src/core/`), and confirm the config freeze/hash path works (`src/config/`).
-Only after the foundation's tests pass do we open Stage 1 (data ingestion).
+The build is COMPLETE through its ceiling. Every buildable stage (0 through 14)
+is implemented, tested, and committed, each behind an adversarially-verified gate:
 
-No strategy may be promoted, and no real money may ever be touched, in this
-build. The verdict for everything is NO-GO until the gates in
-`docs/stage_gates.md` say otherwise.
+  0 governance/architecture; 1 content-hashed data snapshots; 2 point-in-time
+  features; 3 long-only strategy library; 4 no-fantasy-fill backtest engine;
+  5 zero-cost-fantasy exposure (realistic costs by default); 6 fail-closed registry
+  enforcement (no off-the-books runs); 7 walk-forward optimizer; 8 validation suite
+  (leakage/shuffle/noise canaries, deflated Sharpe, PBO, robustness); 9 lineage
+  families + correlation-aware effective trials (the deflated Sharpe is now computed
+  from a real independent-bet count); 10 portfolio construction under hard
+  constraints; 11 locked pay-to-peek holdout; 12 reproducibility + reality-check
+  audit; 13 pre-trade risk gate + kill switch; 14 paper trading with signal parity.
+
+Stages 15 (small-live) and 16 (scale) remain DESIGN-ONLY and UNREACHABLE: they
+require real-money trading, which is disabled in this build. The live package
+exposes `LIVE_TRADING_ENABLED = False` and `assert_live_disabled()` (raises), and
+paper trading is the ceiling.
+
+The next concrete actions are research/validation USAGE, not further platform
+stages: pre-register a candidate, run it through walk-forward and the validation
+suite, account for effective trials, and -- only if every gate passes -- touch the
+holdout (spending alpha) and paper-trade it under signal parity. No strategy may be
+promoted, and no real money may ever be touched, in this build. The verdict for
+everything is NO-GO until the gates in `docs/stage_gates.md` say otherwise.
