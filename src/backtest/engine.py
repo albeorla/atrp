@@ -43,10 +43,22 @@ contradictory long-only-and-short-enabled combination -- is refused outright and
 never backtested.
 
 Every real research run is logged as one ``kind="backtest"`` trial in the Global
-Trial Registry via the fail-closed guard. Pure-mechanics unit tests may run the
-engine unregistered; that path exists for testing the fill/cost arithmetic in
-isolation and is documented as NOT for real research (real runs must pass a
-registry, a matching open pre-registration, and run metadata).
+Trial Registry via the fail-closed guard. ``run()`` is fail-closed: it REFUSES to
+run unless either (a) it is fully registered -- a registry, a matching OPEN
+pre-registration, and run metadata are all supplied, so the run lands as a logged
+trial -- or (b) the caller has set the explicit, loud opt-out
+``allow_unregistered=True``. There is no silent off-the-books path: calling
+``run()`` with no registry arguments and without the opt-out raises
+``UnregisteredExperimentError``, and supplying only SOME of the three registry
+arguments (a partial, misconfigured registration) raises ``RegistryError`` rather
+than quietly downgrading to an unregistered run.
+
+The ``allow_unregistered=True`` opt-out exists ONLY for throwaway mechanics and
+unit-test runs that exercise the fill/cost arithmetic in isolation. A run produced
+under that opt-out is NEVER admissible as research or promotion evidence; any real
+research run MUST be fully registered. Asking to both register AND skip
+registration in the same call (full registry args AND ``allow_unregistered=True``)
+is incoherent and raises ``ValueError``.
 
 Pandas is a hard dependency of this Stage 4 layer (it runs on real market data),
 so it is imported at module top level, unlike the stdlib-only foundation modules.
@@ -63,6 +75,7 @@ from backtest.metrics import compute_metrics
 from backtest.result import BacktestResult
 from data.validation import adv as _adv
 from features.indicators import realized_volatility
+from registry.schema import RegistryError, UnregisteredExperimentError
 from strategies.registry import validate_for_promotion
 
 if TYPE_CHECKING:
@@ -102,6 +115,7 @@ class BacktestEngine:
         registry: Optional["TrialRegistry"] = None,
         prereg_id: Optional[str] = None,
         run_metadata: Any = None,
+        allow_unregistered: bool = False,
     ) -> BacktestResult:
         """Run one backtest and return its :class:`BacktestResult`.
 
@@ -110,18 +124,30 @@ class BacktestEngine:
         generated point-in-time, replayed with next-bar-open fills and realistic
         costs, and summarized into the metric bundle.
 
-        Registry behavior:
+        Registry behavior (FAIL-CLOSED -- no experiment may run off the books):
           - If ``registry``, ``prereg_id`` and ``run_metadata`` are ALL supplied,
             the core runs inside the fail-closed
             ``registry.guard.registered_experiment(...)`` context as a
             ``kind="backtest"`` trial, and the metric bundle (plus run summary) is
             recorded via the context's ``record_result(...)``. The trial therefore
             carries data_source, data_hash, code_version, seed and config_hash from
-            the run metadata -- the five mandatory provenance fields.
-          - If those args are absent, the engine runs UNREGISTERED. That path is for
-            pure-mechanics unit tests of the fill/cost arithmetic only. Real
-            research runs MUST pass a registry, a matching open pre-registration,
-            and run metadata, or the run is off the books and not admissible.
+            the run metadata -- the five mandatory provenance fields. (Passing
+            ``allow_unregistered=True`` together with the full registry args is
+            incoherent -- asking to both register and skip registration -- and
+            raises ``ValueError``.)
+          - If SOME but not all of the three registry args are supplied, that is a
+            partial, misconfigured registration: ``RegistryError`` is raised naming
+            the missing argument(s). The engine NEVER silently downgrades a partial
+            registration to an unregistered run.
+          - If NO registry args are supplied and ``allow_unregistered`` is True, the
+            engine runs the UNREGISTERED mechanics path. This is the ONLY way to run
+            without registering and it must be explicit. A run produced this way is
+            for throwaway mechanics/unit tests of the fill/cost arithmetic only and
+            is NEVER admissible as research or promotion evidence.
+          - If NO registry args are supplied and ``allow_unregistered`` is False
+            (the default), ``UnregisteredExperimentError`` is raised: an experiment
+            may not run off the books. Register it (registry + matching open prereg
+            + run metadata) or set ``allow_unregistered=True`` for a throwaway run.
 
         Args:
             strategy: a ``Strategy`` instance (validated for promotion first).
@@ -139,11 +165,21 @@ class BacktestEngine:
             initial_capital: starting cash (default 100,000).
             seed: recorded for reproducibility; the replay itself is deterministic.
             registry, prereg_id, run_metadata: registry wiring (see above).
+            allow_unregistered: the explicit, loud opt-out from registration. Set
+                True ONLY for throwaway mechanics/unit-test runs that are never
+                admissible as research or promotion evidence. Default False, so a
+                bare ``run()`` cannot accidentally run off the books.
 
         Raises:
             ShortingNotModeledError / ValueError: from the promotion gate, before
                 any work, if the strategy must not be backtested.
-            ValueError: if the data frame is missing required columns.
+            ValueError: if the data frame is missing required columns, or if both
+                full registry args AND ``allow_unregistered=True`` are passed (an
+                incoherent request to register and skip registration at once).
+            UnregisteredExperimentError: if no registry args are supplied and
+                ``allow_unregistered`` is False (off-the-books runs are refused).
+            RegistryError: if only SOME of the three registry args are supplied (a
+                partial, misconfigured registration is never silently downgraded).
         """
         # --- Stage 3 gate: refuse to backtest a strategy that must not run. -----
         # This is the gate-critic's required routing: an unmodeled short or a
@@ -162,13 +198,30 @@ class BacktestEngine:
 
             cost_model = RealisticCostModel()
 
-        registered = (
-            registry is not None
-            and prereg_id is not None
-            and run_metadata is not None
-        )
+        # --- Fail-closed registration routing. ----------------------------------
+        # An experiment may NEVER run off the books. There are exactly two ways to
+        # run: fully registered (all three registry args), or an explicit, loud,
+        # never-admissible opt-out (allow_unregistered=True with no registry args).
+        # Every other shape raises rather than silently downgrade.
+        reg_args = {
+            "registry": registry,
+            "prereg_id": prereg_id,
+            "run_metadata": run_metadata,
+        }
+        present = [name for name, value in reg_args.items() if value is not None]
+        all_reg = len(present) == 3
+        any_reg = len(present) > 0
 
-        if registered:
+        if all_reg:
+            if allow_unregistered:
+                # Incoherent: asking to both register AND skip registration.
+                raise ValueError(
+                    "run() was given full registry arguments AND "
+                    "allow_unregistered=True; these are contradictory -- a run "
+                    "cannot both be registered and skip registration. Pass the "
+                    "registry args to register, OR allow_unregistered=True for a "
+                    "throwaway unregistered run, never both."
+                )
             from registry.guard import registered_experiment
             from registry.schema import TrialKind
 
@@ -181,9 +234,31 @@ class BacktestEngine:
                 trial_ctx.record_result(self._result_payload(result, params, seed))
             return result
 
-        # Unregistered path: pure-mechanics only (documented above).
-        return self._run_core(
-            strategy, params, data, cost_model, initial_capital, seed
+        if any_reg:
+            # Partial registration is a misconfiguration; never silently downgrade.
+            missing = [name for name in reg_args if name not in present]
+            raise RegistryError(
+                "run() was given a PARTIAL registration: "
+                f"{', '.join(present)} supplied but {', '.join(missing)} missing. "
+                "A registered run requires ALL of registry, prereg_id and "
+                "run_metadata; the engine refuses to silently downgrade a partial "
+                "registration to an unregistered run."
+            )
+
+        if allow_unregistered:
+            # The ONLY way to run without registering, and it is explicit. This is a
+            # throwaway mechanics/unit-test run, NEVER admissible research evidence.
+            return self._run_core(
+                strategy, params, data, cost_model, initial_capital, seed
+            )
+
+        # No registry args and no explicit opt-out: refuse to run off the books.
+        raise UnregisteredExperimentError(
+            "run() refused: experiments may not run off the books. Pass a registry, "
+            "a matching OPEN prereg_id, and run_metadata to register this run as a "
+            "logged trial, OR set allow_unregistered=True ONLY for a throwaway "
+            "mechanics/unit-test run that is never admissible as research or "
+            "promotion evidence."
         )
 
     # ------------------------------------------------------------------ core

@@ -69,10 +69,14 @@ def test_default_run_is_net_of_realistic_costs_vs_zero_cost():
     strategy, params = _ma_params()
 
     # No cost_model argument: the engine must supply the realistic default.
-    default_result = BacktestEngine().run(strategy, params, data)
+    default_result = BacktestEngine().run(
+        strategy, params, data, allow_unregistered=True
+    )
 
     # Explicit zero-cost counterfactual (Builder A's model).
-    free_result = BacktestEngine().run(strategy, params, data, ZeroCostModel())
+    free_result = BacktestEngine().run(
+        strategy, params, data, ZeroCostModel(), allow_unregistered=True
+    )
 
     # Sanity: the strategy actually traded, otherwise the comparison is vacuous.
     assert default_result.metrics["trade_count"] > 0
@@ -94,9 +98,11 @@ def test_default_cost_model_is_realistic_and_charged():
     data = _trading_data()
     strategy, params = _ma_params()
 
-    default_result = BacktestEngine().run(strategy, params, data)
+    default_result = BacktestEngine().run(
+        strategy, params, data, allow_unregistered=True
+    )
     explicit_realistic = BacktestEngine().run(
-        strategy, params, data, RealisticCostModel()
+        strategy, params, data, RealisticCostModel(), allow_unregistered=True
     )
 
     # Default == explicit RealisticCostModel(): identical final equity and curve.

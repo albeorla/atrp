@@ -24,12 +24,13 @@ pretending a stock has bottomless free liquidity is a separate fantasy the
 platform also rejects. The zero in ZeroCostModel means only that the cash charged
 to trade is 0 - the liquidity guard still fires.
 
-This is an ANALYSIS tool. It runs the backtest engine on its UNREGISTERED path
-(no registry / pre-registration / run metadata), because it is comparing two
-counterfactual scenarios for a caller to inspect, not logging a real research
-run. The caller is responsible for logging the realistic-cost run as a registered
-trial elsewhere. It returns a structured ``CostSensitivityResult`` for the caller
-to record.
+This is an ANALYSIS tool. It is a mechanics probe, not a real research run, so it
+runs the backtest engine on its UNREGISTERED path by EXPLICIT opt-out
+(``allow_unregistered=True`` on both legs) -- the engine is fail-closed and would
+otherwise refuse to run without a registry. Neither leg's result is admissible as
+research or promotion evidence; the CALLER is responsible for separately logging
+the realistic-cost run as a registered trial elsewhere. It returns a structured
+``CostSensitivityResult`` for the caller to record alongside that registered run.
 
 Stage 5 contract this module helps satisfy:
   (b) a strategy that survives only at zero cost is FLAGGED AS FAILING (this
@@ -241,12 +242,15 @@ def assess_cost_survival(
     An undefined (None / non-finite) Sharpe is read as 0.0 for the comparison (a
     flat curve carries no edge), while the faithful value is reported.
 
-    Engine path: this calls ``BacktestEngine().run`` WITHOUT registry / prereg /
-    run-metadata arguments, i.e. the UNREGISTERED engine path. That is correct for
-    an analysis tool comparing two counterfactual scenarios - it is not itself a
-    real research run to be logged. The caller is responsible for separately
-    logging the realistic-cost run as a registered trial, and may record this
-    structured result alongside it.
+    Engine path: this calls ``BacktestEngine().run`` with the explicit
+    ``allow_unregistered=True`` opt-out on BOTH legs (and no registry / prereg /
+    run-metadata arguments), i.e. the UNREGISTERED engine path. The engine is
+    fail-closed and would refuse to run without that explicit opt-out. That opt-out
+    is correct for an analysis tool comparing two counterfactual scenarios - it is
+    not itself a real research run, and neither leg is admissible as research or
+    promotion evidence. The caller is responsible for separately logging the
+    realistic-cost run as a registered trial, and may record this structured result
+    alongside it.
 
     Args:
         strategy: a ``Strategy`` instance.
@@ -299,10 +303,12 @@ def assess_cost_survival(
     zero_result = engine.run(
         strategy, params, data, ZeroCostModel(),
         initial_capital=initial_capital, seed=seed,
+        allow_unregistered=True,
     )
     realistic_result = engine.run(
         strategy, params, data, realistic_cost_model,
         initial_capital=initial_capital, seed=seed,
+        allow_unregistered=True,
     )
 
     sharpe_zero = _sharpe_or_zero(zero_result.metrics)

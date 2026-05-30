@@ -177,12 +177,14 @@ def test_registered_backtest_logs_exactly_one_backtest_trial_with_provenance():
     assert prereg.consumed_by_trial_id == trial.trial_id
 
 
-def test_unregistered_run_writes_nothing_to_the_registry():
-    """The documented unregistered path runs but logs no trial anywhere.
+def test_unregistered_run_requires_explicit_opt_out_and_logs_nothing():
+    """The unregistered mechanics path runs ONLY with the explicit, loud opt-out.
 
-    A registry exists in this test, but it is NOT passed to ``run``. The engine
-    must run purely mechanically and leave the registry empty -- this path is for
-    unit tests only; real research runs must pass the registry args.
+    A registry exists in this test, but it is NOT passed to ``run``. Under the
+    Stage 6 fail-closed contract the engine refuses an off-the-books run unless the
+    caller sets ``allow_unregistered=True`` (the throwaway mechanics opt-out, never
+    admissible research evidence). With that opt-out it runs purely mechanically and
+    leaves the registry empty.
     """
     registry, _prereg_id, _run_metadata, data = _make_run_context()
 
@@ -193,6 +195,7 @@ def test_unregistered_run_writes_nothing_to_the_registry():
         data=data,
         cost_model=RealisticCostModel(),
         initial_capital=100_000.0,
+        allow_unregistered=True,
     )
 
     # The engine produced a real result...
@@ -201,26 +204,31 @@ def test_unregistered_run_writes_nothing_to_the_registry():
     assert registry.count_trials() == 0
 
 
-def test_partial_registry_args_run_unregistered():
-    """Supplying only some of (registry, prereg_id, run_metadata) runs unregistered.
+def test_partial_registry_args_raise_rather_than_downgrade():
+    """Supplying only some of (registry, prereg_id, run_metadata) is refused.
 
-    The registry path requires ALL THREE. With any missing, the engine falls back
-    to the documented unregistered path rather than half-logging an experiment.
+    The registry path requires ALL THREE. With any missing, the engine raises a
+    ``RegistryError`` rather than silently downgrading to an unregistered run --
+    a partial registration is a misconfiguration, and a half-logged experiment is
+    exactly what the Stage 6 gate forbids. Nothing is logged and the
+    pre-registration is left open.
     """
+    from registry.schema import RegistryError
+
     registry, prereg_id, _run_metadata, data = _make_run_context()
 
     engine = BacktestEngine()
-    # registry + prereg_id but NO run_metadata -> unregistered.
-    result = engine.run(
-        _AlwaysOn(),
-        params={},
-        data=data,
-        cost_model=RealisticCostModel(),
-        registry=registry,
-        prereg_id=prereg_id,
-        run_metadata=None,
-    )
-    assert result.final_equity > 0
+    # registry + prereg_id but NO run_metadata -> partial -> RegistryError.
+    with pytest.raises(RegistryError):
+        engine.run(
+            _AlwaysOn(),
+            params={},
+            data=data,
+            cost_model=RealisticCostModel(),
+            registry=registry,
+            prereg_id=prereg_id,
+            run_metadata=None,
+        )
     assert registry.count_trials() == 0
     # The pre-registration was never consumed.
     assert registry.get_preregistration(prereg_id).status == "open"

@@ -148,6 +148,7 @@ def test_decision_fills_at_next_bar_open_not_decision_bar_price():
         data=data,
         cost_model=RealisticCostModel(),
         initial_capital=100_000.0,
+        allow_unregistered=True,
     )
 
     # Exactly one fill in this run (buy once, then hold). Find it.
@@ -182,6 +183,7 @@ def test_target_on_last_bar_produces_no_trade():
         data=data,
         cost_model=RealisticCostModel(),
         initial_capital=100_000.0,
+        allow_unregistered=True,
     )
     assert list(result.trades) == [], (
         "a target that first appears on the final bar must produce NO fill: there "
@@ -214,6 +216,7 @@ def test_next_bar_canary_future_bars_cannot_change_an_earlier_fill():
         data=data,
         cost_model=RealisticCostModel(),
         initial_capital=100_000.0,
+        allow_unregistered=True,
     )
     base_trade = _first_trade(base)
     assert base_trade.timestamp == fill_bar
@@ -234,6 +237,7 @@ def test_next_bar_canary_future_bars_cannot_change_an_earlier_fill():
         data=mutated,
         cost_model=RealisticCostModel(),
         initial_capital=100_000.0,
+        allow_unregistered=True,
     )
     mut_trade = _first_trade(mutated_result)
 
@@ -258,6 +262,7 @@ def test_next_bar_canary_counter_check_changing_the_fill_bars_own_open_changes_f
         data=data,
         cost_model=RealisticCostModel(),
         initial_capital=100_000.0,
+        allow_unregistered=True,
     )
     base_trade = _first_trade(base)
 
@@ -275,6 +280,7 @@ def test_next_bar_canary_counter_check_changing_the_fill_bars_own_open_changes_f
         data=mutated,
         cost_model=RealisticCostModel(),
         initial_capital=100_000.0,
+        allow_unregistered=True,
     )
     changed_trade = _first_trade(changed)
 
@@ -301,6 +307,7 @@ def test_costs_reduce_final_equity_vs_zero_cost_run():
         data=data,
         cost_model=FlatBpsCostModel(bps=0.0),  # zero cost baseline
         initial_capital=100_000.0,
+        allow_unregistered=True,
     )
     real_cost = engine.run(
         _TurnOnAtBar(turn_on_index=turn_on),
@@ -308,6 +315,7 @@ def test_costs_reduce_final_equity_vs_zero_cost_run():
         data=data,
         cost_model=RealisticCostModel(),
         initial_capital=100_000.0,
+        allow_unregistered=True,
     )
 
     # Both actually traded (otherwise the comparison is vacuous).
@@ -332,6 +340,7 @@ def test_promotion_gate_runs_before_any_backtest_work():
             data=data,
             cost_model=RealisticCostModel(),
             initial_capital=100_000.0,
+            allow_unregistered=True,
         )
 
 
@@ -347,6 +356,7 @@ def test_engine_is_deterministic():
         data=data,
         cost_model=RealisticCostModel(),
         initial_capital=100_000.0,
+        allow_unregistered=True,
     )
     r2 = engine.run(
         _TurnOnAtBar(turn_on_index=turn_on),
@@ -354,6 +364,7 @@ def test_engine_is_deterministic():
         data=data,
         cost_model=RealisticCostModel(),
         initial_capital=100_000.0,
+        allow_unregistered=True,
     )
 
     pd.testing.assert_series_equal(r1.equity_curve, r2.equity_curve)
@@ -377,6 +388,7 @@ def test_dsr_adjusted_sharpe_is_none_not_fabricated():
         data=data,
         cost_model=RealisticCostModel(),
         initial_capital=100_000.0,
+        allow_unregistered=True,
     )
     assert "dsr_adjusted_sharpe" in result.metrics
     assert result.metrics["dsr_adjusted_sharpe"] is None
