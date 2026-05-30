@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -134,12 +135,13 @@ def test_spec_guards_survive_python_O():
         "    raise SystemExit('guard did not raise under -O: ' + repr(kw))\n"
         "print('ok')\n"
     )
+    repo_root = Path(__file__).resolve().parents[1]
     proc = subprocess.run(
         [sys.executable, "-O", "-c", code],
         capture_output=True,
         text=True,
-        cwd="/Users/aorlando/dev/ideas/finsys",
-        env={"PYTHONPATH": "/Users/aorlando/dev/ideas/finsys/src"},
+        cwd=str(repo_root),
+        env={"PYTHONPATH": str(repo_root / "src")},
     )
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.strip() == "ok"

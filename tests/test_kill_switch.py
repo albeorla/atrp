@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -383,12 +384,13 @@ def test_guards_survive_python_dash_O():
         "else:\n"
         "    print('NO_RAISE')\n"
     )
+    repo_root = Path(__file__).resolve().parents[1]
     proc = subprocess.run(
         [sys.executable, "-O", "-c", code],
         capture_output=True,
         text=True,
-        cwd="/Users/aorlando/dev/ideas/finsys",
-        env={"PYTHONPATH": "src"},
+        cwd=str(repo_root),
+        env={"PYTHONPATH": str(repo_root / "src")},
     )
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.strip() == "RAISED", proc.stdout + proc.stderr

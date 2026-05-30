@@ -33,6 +33,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -371,12 +372,13 @@ def test_guards_survive_optimized_interpreter():
         "    raise SystemExit('guard did not raise under -O')\n"
         "print('all guards raised')\n"
     )
+    repo_root = Path(__file__).resolve().parents[1]
     completed = subprocess.run(
         [sys.executable, "-O", "-c", program],
         capture_output=True,
         text=True,
-        cwd="/Users/aorlando/dev/ideas/finsys",
-        env={"PYTHONPATH": "src"},
+        cwd=str(repo_root),
+        env={"PYTHONPATH": str(repo_root / "src")},
     )
     assert completed.returncode == 0, completed.stderr
     assert "all guards raised" in completed.stdout
