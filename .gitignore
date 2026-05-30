@@ -34,3 +34,6 @@ htmlcov/
 .DS_Store
 .idea/
 .vscode/
+
+# Session scratch notes (not durable; never committed)
+scratch/
