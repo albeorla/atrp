@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import pytest
 
-from src.strategies.base import (
+from strategies.base import (
     ShortingNotModeledError,
     SignalFrame,
     Strategy,
     assert_shorting_modeled,
 )
-from src.strategies.registry import StrategyRegistry
+from strategies.registry import StrategyRegistry
 
 
 class DummyLongOnly(Strategy):

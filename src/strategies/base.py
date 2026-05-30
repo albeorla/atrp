@@ -56,9 +56,11 @@ SIGNAL_FRAME_COLUMNS: tuple[str, ...] = ("timestamp", "symbol", "target")
 class SignalFrame:
     """Lightweight, stdlib-only container of target positions.
 
-    Holds target position weights keyed by ``(timestamp, symbol)``. This is the
-    foundation placeholder for what becomes a pandas DataFrame in Stage 3; the
-    column contract (``SIGNAL_FRAME_COLUMNS``) is the part that must stay stable.
+    Holds target position weights keyed by ``(timestamp, symbol)``. The native
+    storage is a stdlib dict (so this module stays importable with only the
+    standard library); :meth:`to_dataframe` / :meth:`from_dataframe` provide the
+    Stage 3 pandas-backed view via a lazy import. The column contract
+    (``SIGNAL_FRAME_COLUMNS``) is the part that must stay stable across both.
 
     Plain English: this is "what the strategy wants to hold, and when." Each
     entry says: at this point in time, hold this fraction of capital in this
@@ -91,6 +93,99 @@ class SignalFrame:
     def has_short_positions(self) -> bool:
         """Return True if any target position is negative (i.e. a short)."""
         return any(weight < 0 for weight in self.targets.values())
+
+    def assert_long_only(self) -> None:
+        """Reject any negative target weight (the signal-level short block).
+
+        Plain English: a long-only strategy is only allowed to say "hold this
+        much" or "hold nothing" in a symbol, never "be short it." This walks
+        every target the strategy emitted and refuses the whole frame if even
+        one weight is negative, because a negative weight means an illegal short
+        slipped through at the signal level (charter section 0 / 6.1).
+
+        This is enforced in code (not just documented) so the "long-only by
+        construction" claim is real.
+
+        Raises:
+            ValueError: if any stored target weight is < 0.
+        """
+        for (timestamp, symbol), weight in self.targets.items():
+            if weight < 0:
+                raise ValueError(
+                    "SignalFrame contains a negative target weight "
+                    f"{weight!r} for (timestamp={timestamp!r}, symbol={symbol!r}). "
+                    "Long-only strategies must emit target >= 0; a negative "
+                    "target is an illegal short and is BLOCKED at the signal "
+                    "level (charter section 0)."
+                )
+
+    def to_dataframe(self):
+        """Return the stored targets as a pandas DataFrame (lazy pandas import).
+
+        Plain English: turn the "what to hold, and when" map into a tidy table
+        with one row per ``(timestamp, symbol)`` target. This is the Stage 3
+        pandas-backed view of the same column contract the foundation documented.
+
+        The DataFrame columns are exactly ``SIGNAL_FRAME_COLUMNS``
+        (``timestamp``, ``symbol``, ``target``). Rows are sorted by
+        ``(timestamp, symbol)`` so the output is deterministic regardless of
+        insertion order. An empty container yields an empty DataFrame that still
+        carries those three columns.
+
+        Returns:
+            pandas.DataFrame: one row per target, sorted by (timestamp, symbol).
+        """
+        import pandas as pd  # lazy: keep module top-level stdlib-only
+
+        columns = list(SIGNAL_FRAME_COLUMNS)
+        rows = [
+            {"timestamp": timestamp, "symbol": symbol, "target": weight}
+            for (timestamp, symbol), weight in self.targets.items()
+        ]
+        if not rows:
+            return pd.DataFrame(columns=columns)
+        df = pd.DataFrame(rows, columns=columns)
+        # Deterministic order: sort by (timestamp, symbol), then drop the old
+        # index so callers get a clean 0..n-1 RangeIndex.
+        df = df.sort_values(["timestamp", "symbol"]).reset_index(drop=True)
+        return df
+
+    @classmethod
+    def from_dataframe(cls, df) -> "SignalFrame":
+        """Build a SignalFrame from a DataFrame (lazy pandas import).
+
+        Plain English: read a tidy table of targets back into the container,
+        the inverse of :meth:`to_dataframe`. The table must carry the documented
+        columns (``timestamp``, ``symbol``, ``target``); a missing column is a
+        contract violation and is refused rather than silently filled.
+
+        Args:
+            df: a pandas DataFrame with at least the ``SIGNAL_FRAME_COLUMNS``.
+
+        Returns:
+            SignalFrame: targets keyed by ``(timestamp, symbol)``.
+
+        Raises:
+            ValueError: if any required column is missing.
+        """
+        import pandas as pd  # lazy: keep module top-level stdlib-only
+
+        if not isinstance(df, pd.DataFrame):
+            raise ValueError(
+                f"from_dataframe expects a pandas DataFrame, got {type(df).__name__}."
+            )
+        missing = [c for c in SIGNAL_FRAME_COLUMNS if c not in df.columns]
+        if missing:
+            raise ValueError(
+                f"DataFrame is missing required SignalFrame columns: {missing}. "
+                f"Required columns are {list(SIGNAL_FRAME_COLUMNS)}."
+            )
+        frame = cls()
+        for timestamp, symbol, target in zip(
+            df["timestamp"], df["symbol"], df["target"], strict=False
+        ):
+            frame.set_target(timestamp, symbol, target)
+        return frame
 
     def __len__(self) -> int:
         return len(self.targets)
