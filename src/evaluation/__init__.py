@@ -17,8 +17,18 @@ from evaluation.baseline_comparison import (
     BaselineComparison,
     compare_against_baselines,
 )
+from evaluation.research_gate import (
+    ConditionResult,
+    ResearchConstraints,
+    ResearchGateResult,
+    evaluate_research_gate,
+)
 
 __all__ = [
     "BaselineComparison",
     "compare_against_baselines",
+    "ConditionResult",
+    "ResearchConstraints",
+    "ResearchGateResult",
+    "evaluate_research_gate",
 ]
