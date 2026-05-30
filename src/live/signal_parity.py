@@ -409,7 +409,20 @@ def run_paper_gate(
     (5) records a GO / NO_GO decision at the paper gate. The verdict is GO only
     when parity held AND live is still disabled; otherwise NO_GO. On a GO with a
     budget supplied, it spends ``alpha_cost`` of the family-wise error budget,
-    linked to the decision.
+    linked to the decision (the decision is logged first to obtain its id, then
+    the ledger row references that exact decision).
+
+    Family-wise error budget rules:
+      - A budget-tracked gate must declare a positive ``alpha_cost``; a budget
+        with ``alpha_cost <= 0`` is refused (ValueError) so a GO can never
+        promote for free and silently undercut the multiple-testing budget.
+      - If a GO's ``alpha_cost`` would overdraw the budget, the GO is DOWNGRADED
+        to NO_GO (room is checked first), nothing is spent, no ledger row is
+        written, and the budget is left untouched. The downgrade happens before
+        the trial is recorded, so a registered run's trial verdict and the
+        decision verdict are both NO_GO. No ``BudgetExhaustedError`` escapes.
+      - When ``budget`` is None, no budget tracking happens and ``alpha_spent``
+        stays 0.0.
 
     Registry behavior (FAIL-CLOSED, mirroring the rest of the platform):
       - registry + prereg_id + run_metadata supplied: the paper-run trial is
@@ -447,7 +460,8 @@ def run_paper_gate(
         A :class:`PaperGateResult`.
 
     Raises:
-        ValueError: full registry args AND ``allow_unregistered=True``.
+        ValueError: full registry args AND ``allow_unregistered=True``; or a
+            budget supplied with ``alpha_cost <= 0`` (no free GO).
         RegistryError: a partial registration (only some registry args supplied).
         UnregisteredExperimentError: a bare run with no opt-out.
     """
@@ -457,6 +471,18 @@ def run_paper_gate(
     from live.paper_trading import run_paper_session
     from risk.kill_switch import KillSwitch
     from risk.pre_trade_gate import PreTradeRiskGate
+
+    # --- No free GO: a budget-tracked paper gate must declare a positive cost. ---
+    # If a budget is supplied but alpha_cost <= 0, a GO would promote for FREE and
+    # silently undercut the family-wise multiple-testing budget. Refuse up front so
+    # "a GO against a budget always spends" holds by construction.
+    if budget is not None and alpha_cost <= 0.0:
+        raise ValueError(
+            "run_paper_gate was given a budget but alpha_cost="
+            f"{alpha_cost!r}; a budget-tracked paper gate must declare a POSITIVE "
+            "promotion cost (a GO against a budget must always spend, never promote "
+            "for free)."
+        )
 
     # --- Fail-closed registration routing (decided up front). -----------------
     # An experiment may NEVER run off the books. Exactly two shapes are allowed:
@@ -520,9 +546,10 @@ def run_paper_gate(
     # --- 3) Confirm the live path is still firmly shut off. -------------------
     live_disabled_confirmed = _confirm_live_disabled()
 
-    # --- The verdict: GO only when parity held AND live is still disabled. -----
+    # --- The provisional verdict: GO only when parity held AND live is off. ----
+    # This is PROVISIONAL: it may still be downgraded below if the family-wise
+    # error budget cannot cover the promotion cost (exhaustion downgrade).
     go = parity.parity_passed and live_disabled_confirmed
-    verdict = "GO" if go else "NO_GO"
 
     parity_dict = parity.to_dict()
     paper_summary = {
@@ -533,6 +560,34 @@ def run_paper_gate(
         "metrics": paper_metrics,
     }
 
+    rationale_parts = [
+        f"paper gate: parity_passed={parity.parity_passed}, "
+        f"live_disabled_confirmed={live_disabled_confirmed}.",
+        parity.reason,
+    ]
+
+    # --- Budget-exhaustion downgrade (decided BEFORE the trial is built). ------
+    # When the provisional verdict is GO and a budget is supplied with a positive
+    # cost, the promotion must fit inside the family-wise error budget. We CHECK
+    # room first (never letting budget.spend raise out of the gate). If there is
+    # not enough left, we DOWNGRADE the GO to NO_GO, spend nothing, and write no
+    # ledger row. This happens before the trial result is built so a registered
+    # run's logged trial verdict and the decision verdict are BOTH NO_GO -- no
+    # "GO on paper / NO_GO in the log" split.
+    budget_exhausted = False
+    if go and budget is not None and alpha_cost > 0.0:
+        if budget.remaining() < float(alpha_cost):
+            go = False
+            budget_exhausted = True
+            rationale_parts.append(
+                f"GO REFUSED: family-wise error budget exhausted "
+                f"(remaining {budget.remaining()} < required {alpha_cost}); "
+                "downgraded to NO_GO and nothing spent."
+            )
+
+    # --- The FINAL verdict drives both the logged trial and the decision. ------
+    verdict = "GO" if go else "NO_GO"
+
     # --- 4) Log exactly ONE kind=OTHER paper-run trial (fail-closed). ---------
     result_payload: dict[str, Any] = {
         "paper_metrics": paper_metrics,
@@ -540,6 +595,7 @@ def run_paper_gate(
         "signal_parity": parity_dict,
         "live_disabled_confirmed": bool(live_disabled_confirmed),
         "verdict": verdict,
+        "budget_exhausted": bool(budget_exhausted),
     }
 
     trial_id: Optional[str] = None
@@ -555,29 +611,23 @@ def run_paper_gate(
         experiment_id = getattr(run_metadata, "experiment_id", None)
     # (else: the bare opt-out path logs no trial; trial_id stays None.)
 
-    # --- 5) Log the paper-gate decision; spend budget only on a GO. -----------
-    # The decision must be auditable even on the throwaway opt-out path, so it is
-    # logged regardless of whether a trial was written. The experiment id is taken
-    # from the run metadata when registered, else from the prereg, else a stable
-    # synthetic id so the decision row is never anonymous.
+    # --- 5) Log the paper-gate decision FIRST, then spend against it. ----------
+    # The decision is logged BEFORE the budget spend so we obtain the decision_id
+    # and can link the ledger row to the exact decision that caused the spend
+    # (the budget_ledger.decision_id was previously NULL). The decision must be
+    # auditable even on the throwaway opt-out path, so it is logged regardless of
+    # whether a trial was written. The experiment id is taken from the run
+    # metadata when registered, else from the prereg, else a stable synthetic id
+    # so the decision row is never anonymous.
     if experiment_id is None:
         experiment_id = _resolve_experiment_id(registry, prereg_id, strategy)
 
-    alpha_spent = 0.0
-    rationale_parts = [
-        f"paper gate: parity_passed={parity.parity_passed}, "
-        f"live_disabled_confirmed={live_disabled_confirmed} -> {verdict}.",
-        parity.reason,
-    ]
-
-    # Spend FIRST (when GO + budget), so the spend is captured in the decision's
-    # recorded alpha and rationale before the decision row is written.
-    if go and budget is not None and alpha_cost > 0.0:
-        budget.spend(
-            float(alpha_cost),
-            reason=f"paper-gate GO for experiment {experiment_id}",
-        )
-        alpha_spent = float(alpha_cost)
+    # A final GO against a positive-cost budget always spends alpha_cost; every
+    # other path spends nothing. (The provisional GO was already downgraded above
+    # if the budget could not cover it, so this is exact.)
+    will_spend = go and budget is not None and alpha_cost > 0.0
+    alpha_spent = float(alpha_cost) if will_spend else 0.0
+    if will_spend:
         rationale_parts.append(
             f"spent alpha {alpha_cost} of the family-wise error budget on GO."
         )
@@ -588,6 +638,7 @@ def run_paper_gate(
         "live_disabled_confirmed": bool(live_disabled_confirmed),
         "trial_id": trial_id,
         "alpha_spent": alpha_spent,
+        "budget_exhausted": bool(budget_exhausted),
     }
 
     decision = Decision(
@@ -601,6 +652,16 @@ def run_paper_gate(
         created_at=getattr(run_metadata, "created_at", None),
     )
     decision_id = registry.log_decision(decision)
+
+    # --- 6) Spend the budget LAST, linked to the decision that caused it. ------
+    # Room was pre-checked above, so this spend cannot raise BudgetExhaustedError.
+    # The ledger row references decision_id, closing the dangling-spend audit hole.
+    if will_spend:
+        budget.spend(
+            float(alpha_cost),
+            reason=f"paper-gate GO for experiment {experiment_id}",
+            decision_id=decision_id,
+        )
 
     return PaperGateResult(
         verdict=verdict,

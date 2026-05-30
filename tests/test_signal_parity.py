@@ -546,6 +546,162 @@ def test_paper_gate_spends_budget_on_go_only():
     assert budget_ng.remaining() == pytest.approx(before_ng)
 
 
+def _ledger_rows(budget: ErrorBudget) -> list:
+    """Return the budget_ledger rows for this budget, oldest first."""
+    return budget.conn.execute(
+        "SELECT entry_id, decision_id, alpha_delta FROM budget_ledger "
+        "WHERE budget_id = ? ORDER BY created_at",
+        (budget.budget_id,),
+    ).fetchall()
+
+
+def test_paper_gate_go_ledger_row_links_to_decision():
+    """A GO writes exactly one ledger row linked to the returned decision_id."""
+    data = _data()
+    alpha_cost = 0.01
+    registry, prereg_id, run_metadata = _run_context(data)
+    budget = ErrorBudget(registry, name="paper_link", alpha_total=0.05)
+    before = budget.remaining()
+
+    result = run_paper_gate(
+        registry,
+        MovingAverageCrossover(),
+        {"fast": 10, "slow": 50},
+        data,
+        limits=_limits(),
+        prereg_id=prereg_id,
+        run_metadata=run_metadata,
+        budget=budget,
+        alpha_cost=alpha_cost,
+        seed=SEED,
+    )
+
+    assert result.verdict == "GO"
+    rows = _ledger_rows(budget)
+    # Exactly ONE ledger row was written for the spend.
+    assert len(rows) == 1
+    row = rows[0]
+    # Its decision_id is NOT NULL and EQUALS the returned decision_id.
+    assert row["decision_id"] is not None
+    assert row["decision_id"] == result.decision_id
+    # The spent amount matches alpha_cost, and remaining dropped by exactly it.
+    assert row["alpha_delta"] == pytest.approx(alpha_cost)
+    assert budget.remaining() == pytest.approx(before - alpha_cost)
+    # The logged decision's recorded spend equals alpha_cost.
+    dec = registry.get_decision(result.decision_id)
+    assert dec.alpha_spent == pytest.approx(alpha_cost)
+    # The ledger row joins back to a real decisions row (same id).
+    assert dec.decision_id == row["decision_id"]
+
+
+def test_paper_gate_downgrades_to_no_go_when_budget_exhausted():
+    """A GO whose alpha_cost would overdraw is downgraded to NO_GO, not crashed."""
+    data = _data()
+    registry, prereg_id, run_metadata = _run_context(data)
+    # alpha_total < alpha_cost: a GO cannot fit, so it must be refused.
+    budget = ErrorBudget(registry, name="paper_exhausted", alpha_total=0.005)
+    before = budget.remaining()
+
+    # Must NOT raise (no BudgetExhaustedError escapes).
+    result = run_paper_gate(
+        registry,
+        MovingAverageCrossover(),
+        {"fast": 10, "slow": 50},
+        data,
+        limits=_limits(),
+        prereg_id=prereg_id,
+        run_metadata=run_metadata,
+        budget=budget,
+        alpha_cost=0.01,
+        seed=SEED,
+    )
+
+    assert result.verdict == "NO_GO"
+    assert result.alpha_spent == 0.0
+    # Nothing spent: budget untouched, no ledger row.
+    assert budget.remaining() == pytest.approx(before)
+    assert _ledger_rows(budget) == []
+    # The decision records WHY the GO was refused.
+    dec = registry.get_decision(result.decision_id)
+    assert dec.verdict == "NO_GO"
+    assert dec.alpha_spent == 0.0
+    assert "exhausted" in dec.rationale
+    assert dec.evidence_json["budget_exhausted"] is True
+    # The logged trial verdict is ALSO NO_GO -- no GO-on-paper / NO_GO-in-log split.
+    assert registry.count_trials(kind="other") == 1
+    trial = registry.list_trials(kind="other")[0]
+    assert trial.result_json["verdict"] == "NO_GO"
+
+
+def test_paper_gate_budget_with_nonpositive_cost_raises_value_error():
+    """A budget supplied with alpha_cost <= 0 is refused: no free GO."""
+    data = _data()
+    registry, prereg_id, run_metadata = _run_context(data)
+    budget = ErrorBudget(registry, name="paper_free", alpha_total=0.05)
+    with pytest.raises(ValueError, match="(?i)positive"):
+        run_paper_gate(
+            registry,
+            MovingAverageCrossover(),
+            {"fast": 10, "slow": 50},
+            data,
+            limits=_limits(),
+            prereg_id=prereg_id,
+            run_metadata=run_metadata,
+            budget=budget,
+            alpha_cost=0.0,
+            seed=SEED,
+        )
+    # Nothing was spent or logged on the refused path.
+    assert _ledger_rows(budget) == []
+
+
+def test_paper_gate_no_go_with_budget_writes_no_ledger_row():
+    """A parity-fail NO_GO with a budget spends nothing and writes no ledger row."""
+    data = _data()
+    registry, prereg_id, run_metadata = _run_context(data, strategy_slug="look_ahead")
+    budget = ErrorBudget(registry, name="paper_no_go", alpha_total=0.05)
+    before = budget.remaining()
+
+    result = run_paper_gate(
+        registry,
+        LookAheadProbe(),
+        {},
+        data,
+        limits=_limits(),
+        prereg_id=prereg_id,
+        run_metadata=run_metadata,
+        budget=budget,
+        alpha_cost=0.01,
+        seed=SEED,
+    )
+
+    assert result.verdict == "NO_GO"
+    assert result.alpha_spent == 0.0
+    assert budget.remaining() == pytest.approx(before)
+    assert _ledger_rows(budget) == []
+
+
+def test_paper_gate_go_with_no_budget_spends_nothing():
+    """A GO with budget=None promotes with alpha_spent 0.0 (no budget tracking)."""
+    data = _data()
+    registry, prereg_id, run_metadata = _run_context(data)
+    result = run_paper_gate(
+        registry,
+        MovingAverageCrossover(),
+        {"fast": 10, "slow": 50},
+        data,
+        limits=_limits(),
+        prereg_id=prereg_id,
+        run_metadata=run_metadata,
+        budget=None,
+        seed=SEED,
+    )
+    assert result.verdict == "GO"
+    assert result.alpha_spent == 0.0
+    dec = registry.get_decision(result.decision_id)
+    assert dec.alpha_spent == 0.0
+
+
 def test_paper_gate_result_is_json_safe():
     """PaperGateResult.to_dict() round-trips through JSON and is complete."""
     data = _data()
