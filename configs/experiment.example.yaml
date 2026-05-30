@@ -1,0 +1,26 @@
+# Example experiment override. Copy this to configs/<your-experiment>.yaml and
+# state ONLY what differs from base.yaml; the loader deep-merges it on top.
+#
+# Plain English: this is what one research run looks like. You fix everything
+# here (and pre-register it) before you ever see a result. The frozen, hashed
+# version of the merged config becomes the config_hash recorded on every trial,
+# so the exact settings behind a verdict can always be re-derived.
+
+seed: 42
+
+data:
+  source: yahoo
+  universe: [SPY, QQQ, IWM, DIA, AAPL, MSFT, NVDA, AMZN, META]
+
+# Tighten the platform defaults into concrete, pre-registered thresholds for
+# this program. These are illustrative values, not a recommendation.
+hard_constraints:
+  max_drawdown: 0.25
+  max_turnover: 5.0
+  min_trade_count: 50
+
+walk_forward:
+  train_length: 2y
+  test_length: 3m
+  step: 3m
+  anchored: false

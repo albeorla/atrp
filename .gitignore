@@ -1,0 +1,36 @@
+# Secrets - never commit
+.env
+.env.*
+!.env.example
+
+# Registry / databases (reproducible artifacts, not source)
+*.db
+*.sqlite
+*.sqlite3
+
+# Data snapshots (content-hashed, regenerated from sources; keep the dir)
+data/snapshots/*
+!data/snapshots/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

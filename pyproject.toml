@@ -1,0 +1,36 @@
+[project]
+name = "atrp"
+version = "0.0.1"
+description = "Adaptive Trading Research Platform (ATRP) v3.0 - a research-only quantitative platform built to reject bad strategies."
+requires-python = ">=3.11"
+# Foundation code (registry, core, config) is stdlib-only and needs no install
+# to test. Heavier deps below are for later stages (data/features/backtest).
+dependencies = [
+    "pyyaml>=6.0",
+    "numpy>=1.26",
+    "pandas>=2.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.5",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# Tests import the src tree directly via this path; no install/editable step
+# is required to run the foundation test suite (it is stdlib-only).
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

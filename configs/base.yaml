@@ -1,0 +1,54 @@
+# ATRP v3.0 - base configuration (shared defaults).
+#
+# Plain English: these are the platform-wide defaults every experiment inherits.
+# An experiment file (e.g. experiment.example.yaml) sits next to this file and
+# only states what it changes; the loader deep-merges it on top of these values.
+#
+# Frozen-before-search rule (charter section 5): the ranking metric, score
+# weights, hard constraints, walk-forward windows, and symbol universe must be
+# fixed and hashed BEFORE any results are seen. Changing them after seeing
+# results is a new trial and spends error budget.
+
+seed: 0
+
+# Data provenance. Metrics are NEVER compared across sources; switching sources
+# requires full re-validation on the new source.
+data:
+  source: yahoo            # one of: yahoo | alpaca | polygon | databento
+  universe: []             # pre-registered symbol set; empty until pre-registered
+
+# Primary ranking metric is fixed for the whole platform.
+ranking:
+  primary_metric: dsr_adjusted_sharpe_net_realistic_costs
+  # Composite scores are discouraged. If ever used, weights are frozen,
+  # versioned, and logged as a trial before any search.
+  composite_weights: null
+
+# Hard constraints (NOT score addends). A candidate that violates any of these
+# is rejected, not down-weighted. Values below are placeholders to be calibrated
+# and pre-registered per research program (see docs/open_questions.md).
+hard_constraints:
+  max_drawdown: null
+  max_turnover: null
+  max_concentration_by_symbol: null
+  max_concentration_by_month: null
+  min_trade_count: null
+  min_profit_factor: null
+  require_realistic_cost_survival: true
+
+# Walk-forward configuration is itself a logged search dimension (charter 6 /
+# walk_forward_policy). Fix it before search or sensitivity-test it as trials.
+walk_forward:
+  train_length: 2y
+  test_length: 3m
+  step: 3m
+  anchored: false
+
+# Family-wise error budget for the whole platform (charter 4.4).
+error_budget:
+  alpha_total: 0.05
+
+# Safety flags. Defaults keep the platform in its safe, research-only state.
+safety:
+  live_trading_enabled: false   # research-only build; paper is the ceiling
+  ml_enabled: false             # ML must beat the non-ML system on new data first
