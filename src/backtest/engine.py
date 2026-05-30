@@ -27,6 +27,15 @@ unforgivable sins the platform exists to prevent:
      point-in-time volatility and liquidity, and that cash is deducted from the
      account. The equity curve is therefore already net of what trading really ate.
 
+     Crucially, this charge applies BY DEFAULT: ``run()`` is given no cost model
+     unless the caller passes one, and when none is passed the engine instantiates
+     the pessimistic ``RealisticCostModel`` itself. A backtest therefore cannot
+     accidentally run cost-free -- a caller must EXPLICITLY hand in a cheaper or
+     zero-cost model to opt out, and any such cheaper/zero/flat-bps model is a
+     counterfactual or floor only. It is NEVER admissible promotion evidence; the
+     only cost model a strategy may survive on is the realistic one (charter
+     section 7, module_interfaces "backtest" invariant).
+
 Before any of that happens, the engine routes the strategy through the Stage 3
 promotion gate (``strategies.registry.validate_for_promotion``): a strategy that
 claims it can short but has not modeled the cost of shorting -- or that declares a
@@ -86,7 +95,7 @@ class BacktestEngine:
         strategy: "Strategy",
         params: dict,
         data: "pd.DataFrame",
-        cost_model: "CostModel",
+        cost_model: Optional["CostModel"] = None,
         *,
         initial_capital: float = 100_000.0,
         seed: int = 0,
@@ -120,6 +129,13 @@ class BacktestEngine:
             data: a canonical long-format OHLCV frame (UTC ``timestamp`` index,
                 columns including ``symbol, open, close, volume``).
             cost_model: a ``backtest.costs.CostModel`` charged on every fill.
+                Optional and positional-with-default: when ``None`` (the default),
+                the engine charges the pessimistic ``RealisticCostModel()`` so a
+                backtest can never accidentally run cost-free. To opt out a caller
+                must EXPLICITLY pass a cheaper or zero-cost model -- but any such
+                cheaper/zero/flat-bps model is a counterfactual or floor only and is
+                NEVER admissible promotion evidence (the only cost model a strategy
+                may survive on is the realistic one).
             initial_capital: starting cash (default 100,000).
             seed: recorded for reproducibility; the replay itself is deterministic.
             registry, prereg_id, run_metadata: registry wiring (see above).
@@ -134,6 +150,17 @@ class BacktestEngine:
         # contradictory long_only+short_enabled strategy raises HERE, before any
         # signals are generated or any data is replayed.
         validate_for_promotion(strategy)
+
+        # --- No free trading BY DEFAULT. ----------------------------------------
+        # If the caller passed no cost model, charge the pessimistic realistic one
+        # so a backtest can never accidentally run cost-free. Opting out requires an
+        # EXPLICIT cheaper/zero model, which is a counterfactual/floor only -- never
+        # admissible promotion evidence (charter section 7). Imported lazily so the
+        # default does not change this module's import-time dependency surface.
+        if cost_model is None:
+            from backtest.costs import RealisticCostModel
+
+            cost_model = RealisticCostModel()
 
         registered = (
             registry is not None
