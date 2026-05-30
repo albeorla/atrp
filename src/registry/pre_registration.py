@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from registry.schema import PreRegistration, RegistryError
+from registry.schema import PreRegistration, RegistryError, validate_gate
 from registry.trial_registry import _dumps, _loads, _short_hash, _utcnow_iso
 
 if TYPE_CHECKING:
@@ -58,9 +58,12 @@ def create_preregistration(registry: "TrialRegistry", p: PreRegistration) -> str
     """Insert a new OPEN pre-registration; return its ``prereg_id``.
 
     Enforces that candidate description, metric, and threshold are all fixed up
-    front (charter 4.3). A freshly created pre-registration is always ``open``.
+    front (charter 4.3). The gate must be a known charter gate and not a
+    real-money gate (``small_live`` / ``scale``), which this research-only build
+    refuses to persist. A freshly created pre-registration is always ``open``.
     """
     _require_prereg_fields(p)
+    validate_gate(p.gate)
 
     if p.created_at is None:
         p.created_at = _utcnow_iso()

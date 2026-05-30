@@ -23,9 +23,12 @@ from registry.schema import (
     MANDATORY_TRIAL_FIELDS,
     Decision,
     PreRegistration,
+    VALID_VERDICTS,
     RegistryError,
     TrialKind,
     TrialRecord,
+    canonical_kind,
+    validate_gate,
 )
 
 
@@ -134,14 +137,14 @@ class TrialRegistry:
                 + ", ".join(missing)
             )
 
+        # Validate the kind: a TrialKind member or an exact TrialKind value
+        # string. Anything else (unknown name, wrong case, empty) is rejected.
+        kind_value = canonical_kind(record.kind)
+
         if record.created_at is None:
             record.created_at = _utcnow_iso()
         if record.trial_id is None:
             record.trial_id = self._new_trial_id(record)
-
-        kind_value = (
-            record.kind.value if isinstance(record.kind, TrialKind) else str(record.kind)
-        )
 
         self.conn.execute(
             """
@@ -265,7 +268,21 @@ class TrialRegistry:
     # --------------------------------------------------------------- decisions
 
     def log_decision(self, decision: Decision) -> str:
-        """Insert a GO/NO_GO/HOLD decision; return its ``decision_id``."""
+        """Insert a GO/NO_GO/HOLD decision; return its ``decision_id``.
+
+        Validates BEFORE any write, so a rejected decision leaves no row:
+        - ``verdict`` must be EXACTLY one of ``GO`` / ``NO_GO`` / ``HOLD`` (no
+          trimming, casing, or aliasing; the stored verdict is byte-identical).
+        - ``gate`` must be a known charter gate and must not be a real-money
+          gate (``small_live`` / ``scale``), which this research-only build
+          refuses to persist. See :func:`registry.schema.validate_gate`.
+        """
+        if decision.verdict not in VALID_VERDICTS:
+            raise RegistryError(
+                f"invalid decision verdict {decision.verdict!r}: must be exactly "
+                "one of " + ", ".join(sorted(VALID_VERDICTS))
+            )
+        validate_gate(decision.gate)
         if decision.created_at is None:
             decision.created_at = _utcnow_iso()
         if decision.decision_id is None:

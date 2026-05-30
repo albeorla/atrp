@@ -80,6 +80,75 @@ Kind = TrialKind
 
 
 # ---------------------------------------------------------------------------
+# Canonical decision/gate vocabularies (write-door guards)
+# ---------------------------------------------------------------------------
+
+# The only verdicts a decision row may carry. Exact uppercase canonical strings;
+# the registry stores them byte-identical (no trimming, casing, or aliasing).
+VALID_VERDICTS: frozenset[str] = frozenset({"GO", "NO_GO", "HOLD"})
+
+# The four named promotion gates in the charter (research -> paper -> small_live
+# -> scale).
+VALID_GATES: frozenset[str] = frozenset({"research", "paper", "small_live", "scale"})
+
+# The only gates a row may be persisted at in this research-only build. The two
+# real-money gates are design-only and unreachable here (real money disabled;
+# paper is the ceiling).
+RESEARCH_BUILD_GATES: frozenset[str] = frozenset({"research", "paper"})
+
+# Real-money gates: known names, but DESIGN-ONLY in this build. A write at one of
+# these is refused even though the gate name is recognized.
+FORBIDDEN_GATES: frozenset[str] = frozenset({"small_live", "scale"})
+
+
+def canonical_kind(kind: TrialKind | str) -> str:
+    """Validate a trial ``kind`` and return its canonical string value.
+
+    Accepts a :class:`TrialKind` member or a string exactly equal to one of the
+    TrialKind values (e.g. ``"backtest"``). Rejects anything else - an unknown
+    name, wrong casing (``"Backtest"``), or an empty string - by raising
+    :class:`RegistryError` naming the bad kind and listing the valid kinds. No
+    normalization (no trimming or casing): the match must be exact. Stdlib-only.
+    """
+    if isinstance(kind, TrialKind):
+        return kind.value
+    valid = tuple(k.value for k in TrialKind)
+    if isinstance(kind, str) and kind in valid:
+        return kind
+    raise RegistryError(
+        f"invalid trial kind {kind!r}: must be a TrialKind or one of "
+        + ", ".join(valid)
+    )
+
+
+def validate_gate(gate: str) -> None:
+    """Raise :class:`RegistryError` unless ``gate`` is a persistable gate here.
+
+    Two layers of guard, in order:
+    - Unknown gate (not one of the four charter gates) -> RegistryError.
+    - A recognized real-money gate (``small_live`` / ``scale``) -> RegistryError
+      that REFUSES to persist the row because this is a research-only build
+      (real money is disabled; paper trading is the ceiling). This fires even
+      though the gate name is "known". Net effect: only research/paper persist.
+
+    Stdlib-only; used by both the decision and pre-registration write-doors.
+    """
+    if gate not in VALID_GATES:
+        raise RegistryError(
+            f"unknown gate {gate!r}: must be one of "
+            + ", ".join(sorted(VALID_GATES))
+        )
+    if gate in FORBIDDEN_GATES:
+        raise RegistryError(
+            f"refusing to persist a real-money-gate decision at gate {gate!r}: "
+            "this is a research-only build (real money is disabled, paper "
+            "trading is the ceiling); only "
+            + " / ".join(sorted(RESEARCH_BUILD_GATES))
+            + " gates are persistable"
+        )
+
+
+# ---------------------------------------------------------------------------
 # Record dataclasses
 # ---------------------------------------------------------------------------
 
