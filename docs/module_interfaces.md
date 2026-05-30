@@ -559,3 +559,28 @@ package to the intended interface and invariant recorded above, wire its trials
 into the registry with the correct `kind`, and update this entry's status from
 `SPECIFIED FOR LATER` to `IMPLEMENTED` with any signature refinements reflected
 back into the Foundation Charter so the two never drift apart.
+
+## intake
+
+Status: IMPLEMENTED THIS BUILD
+
+What it does: the loose-coupled door an outside idea generator writes through. It reads a
+trading-idea file off disk, checks it is a real mechanism-first idea (it must name who
+loses money on the other side of the trade and why that edge is not competed away, or it
+is rejected), and locks it into the registry as an OPEN pre-registration. From there the
+existing validation gauntlet owns it.
+
+Key invariant (the wall): the wall between idea generation and results is physical. finsys
+imports nothing from the generator, calls no model, and makes no network calls; the only
+contact point is a file on disk. A thin idea (no losing counterparty, no persistence
+reason, no falsifier) is refused before anything is written.
+
+Interface signatures:
+
+- `load_idea_file(path: str) -> Idea` -- parse a TOML idea file (no validation yet).
+- `validate_idea(idea: Idea) -> None` -- raise IdeaIncompleteError on a thin idea.
+- `ingest_idea(registry, idea, experiment_id, gate="research") -> str` -- validate, then
+  lock as an OPEN pre-registration; return the prereg_id.
+- `Idea` -- the mechanism-first dataclass (hypothesis, losing_counterparty, why_persists,
+  why_not_arbitraged, falsifier, candidate_desc, metric, threshold, ...).
+- `IdeaIncompleteError` -- raised when a mechanism-first required field is missing/blank.

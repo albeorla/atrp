@@ -120,9 +120,32 @@ Each entry uses this shape, newest at the bottom:
 
 ---
 
+### DEC-7 - Idea generator is loose-coupled via a file, and the wall is physical
+- Date: 2026-05-30
+- Decision: The outside idea generator and the platform talk only through an idea
+  file on disk. The platform (`src/intake/`) imports nothing from the generator,
+  calls no model, and makes no network calls. Intake reads the file, rejects any
+  idea that does not name its losing counterparty, its persistence reason, and a
+  falsifier, and locks the rest into the registry as OPEN pre-registrations. The
+  file format is specified in `docs/idea_generator_design.md`.
+- Rationale: If the system that invents ideas can see backtest results, it can
+  quietly reshape the story until the numbers look good - the most insidious way
+  research fools itself. Keeping the two sides physically apart, with a file as
+  the only contact point, means the generator can never read back a result. The
+  mechanism-first completeness check blocks fluent-but-empty ideas at the door.
+  We rejected importing the generator as a library (it would couple results back
+  into idea creation) and rejected a network/API call (a live channel the
+  generator could probe). The accepted tradeoff is a slightly more manual handoff
+  in exchange for a wall that cannot be quietly crossed in code.
+- Reversible?: Yes for the file contract and intake code; no for the wall itself.
+  The no-import, no-model, no-network constraint is a deliberate quality boundary
+  we intend to keep.
+
+---
+
 ## Where to resume and next action
 
 The foundation decisions above are seeded. The next decisions to record will
 come from Stage 1 (data ingestion): specifically the data vendor choice and the
-snapshot validation rules. When those are made, append them as DEC-7 onward.
-Until then this log is current as of 2026-05-29.
+snapshot validation rules. When those are made, append them as DEC-8 onward.
+Until then this log is current as of 2026-05-30.

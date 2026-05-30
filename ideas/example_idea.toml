@@ -1,0 +1,79 @@
+# Example mechanism-first trading idea.
+#
+# Plain-English purpose: this file is both a real, complete idea and the format spec the
+# outside generator must follow. finsys reads files like this, checks they name a losing
+# counterparty and a persistence reason (or rejects them), and locks them into the Global
+# Trial Registry as OPEN pre-registrations. See docs/idea_generator_design.md.
+#
+# Every mechanism-first field below is required. Thresholds must be numbers, not adjectives.
+
+id = "idea_sp500_index_inclusion_2026-05-30"
+created_at = "2026-05-30T00:00:00+00:00"
+source = "opus-direct"
+
+hypothesis = """
+Stocks newly added to the S&P 500 are bought price-insensitively at the inclusion-day
+close by index-tracking funds, pushing the price above fair value into the effective date
+and producing a temporary premium that partially reverses in the following weeks.
+"""
+
+losing_counterparty = """
+Index funds and their investors. A fund tracking the S&P 500 must hold the added name at
+its index weight by the effective date, so it buys at whatever the close is, accepting a
+worse fill in exchange for low tracking error. The cost of that forced, price-insensitive
+buying is borne by the fund's own shareholders.
+"""
+
+why_persists = """
+The edge survives because index funds are mandated to minimize tracking error, not to get
+a good entry price. They cannot wait for a better fill without drifting from the index, so
+the forced demand recurs on every inclusion. Front-running arbitrageurs reduce but do not
+eliminate the effect, because the index funds' deadline is hard and their size is large
+relative to the available liquidity at the close.
+"""
+
+why_not_arbitraged = """
+Capacity is limited: the tradable premium per inclusion is small relative to the capital
+needed to absorb the fund flow, borrow can be costly or unavailable on the short leg into
+the effective date, and the reversal timing is noisy, so the strategy carries real risk
+that keeps arbitrageurs from fully closing the gap.
+"""
+
+falsifier = """
+If, over a frozen out-of-sample window of S&P 500 additions, the post-effective-date
+return of newly added names is not statistically lower than a matched control basket after
+realistic costs, the inclusion-premium effect is absent and the idea is wrong.
+"""
+
+candidate_desc = """
+Long-only, no shorting: at the close on the announcement-to-effective window, do NOT buy
+the added name; instead, after the effective date, take a small mean-reversion short-the-
+premium exposure via a long position in a matched control basket funded by avoiding the
+inflated added name. Rebalance monthly. Universe is US large-cap equities around S&P 500
+inclusion events. Short-enabled variants are blocked from promotion per charter.
+"""
+
+metric = "deflated_sharpe_net_of_costs"
+
+symbol_set = ["SPX_INCLUSION_EVENTS_US_LARGECAP"]
+
+notes = """
+Doubles as the format spec for the generator. Survivorship: use point-in-time index
+membership, not today's constituents.
+"""
+
+# Tables must come after all top-level keys in TOML, so threshold and window go last.
+[threshold]
+min_deflated_sharpe = 0.5
+max_drawdown = 0.15
+min_trade_count = 30
+max_concentration = 0.1
+max_turnover = 2.0
+cost_survival_multiple = 2.0
+
+[window]
+kind = "walk_forward"
+train = "2010-01-01:2018-12-31"
+test = "2019-01-01:2024-12-31"
+step = "1Y"
+anchored = true

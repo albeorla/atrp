@@ -1,0 +1,90 @@
+id = "levered_etf_close_rebalance_2026"
+created_at = "2026-05-30T00:00:00Z"
+source = "opus-direct"
+hypothesis = """
+US-listed leveraged and inverse equity ETFs (e.g. TQQQ, SPXL, SOXL, UPRO, and
+their inverse counterparts) are required by prospectus to reset to a constant
+multiple of one day's return EVERY day. To do that, the funds must trade their
+underlying exposure in the SAME direction as the day's move, with the bulk of
+the order concentrated in the final ~30 minutes and the closing auction. The
+required rebalance notional is convex in the day's return and grows with assets
+and volatility. On large up days the complex must BUY into the close; on large
+down days it must SELL. This produces a predictable, price-insensitive, end-of-day
+flow in the underlying basket whose SIGN is known by mid-afternoon. Positioning
+in the underlying ahead of that mandated flow, and exiting after it prints,
+earns the impact those funds pay.
+"""
+losing_counterparty = """
+The leveraged/inverse ETF issuers themselves (ProShares, Direxion, GraniteShares
+and their swap/futures counterparties) executing the daily reset, and ultimately
+the retail holders of those funds who bear the cost. They are forced to trade at
+whatever price exists near the close, in a known direction, regardless of value,
+because the prospectus mandates daily reset to target leverage. They knowingly
+pay this impact and decay; it is the documented "volatility drag" of the product.
+They keep doing it because the product's contract requires it, not because they
+expect to win the trade.
+"""
+why_persists = """
+The flow is contractual, not discretionary. A daily-reset mandate plus a
+tracking-error obligation forces the rebalance every single day, in the
+return-following direction, near the close. Issuers cannot smooth it across days
+or trade against the move without breaking the product they sell. The mechanism
+is therefore structural and recurring, not a sentiment pattern that disappears
+once recognized.
+"""
+why_not_arbitraged = """
+Capturing it requires holding a directional position in the underlying basket
+INTO the close and bearing overnight/gap risk to harvest the auction impact;
+that risk capital is finite and the payoff is concentrated in minutes. The
+signal scales with the leveraged-ETF AUM and with the size of the day's move, so
+on quiet days the edge is below transaction costs and on huge days the impact is
+partly already priced by other anticipators. Auction and late-session liquidity
+is limited, so adding size moves the very price you are trying to capture,
+capping strategy capacity well below large-fund scale.
+"""
+falsifier = """
+On out-of-sample data, sort days by predicted net rebalance notional (sign and
+magnitude). If the underlying basket's return from ~15:45 ET into the closing
+auction shows no monotonic relationship with predicted rebalance direction/size,
+and a long-only overlay that buys the basket on predicted net-buy days earns no
+positive net-of-cost return versus buy-and-hold, the mechanism is rejected.
+"""
+candidate_desc = """
+Universe: the underlying index/basket of the largest US leveraged long equity
+ETFs (S&P 500 3x, Nasdaq-100 3x, semis 3x, plus 2x variants). Daily, by ~15:40
+ET, estimate aggregate required rebalance notional = sum over funds of
+AUM_f * L_f * (L_f - 1) * intraday_return_f, where L_f is target leverage
+(inverse funds contribute with sign). This is the well-known closed-form reset
+demand. LONG-ONLY implementation: on days when net predicted flow is to BUY and
+above a magnitude threshold, take a long position in the corresponding liquid
+underlying ETF (e.g. SPY/QQQ/SMH) at ~15:45 ET and exit in or just after the
+closing auction (or next-day open). Skip days below the magnitude threshold.
+Size positions proportional to predicted notional, capped by a fraction of
+auction volume. Compare net-of-cost performance to a buy-and-hold benchmark and
+to a random-day placebo.
+"""
+metric = "deflated_sharpe_net_of_costs"
+symbol_set = ["us_equity_etf", "large_cap", "sp500", "nasdaq100", "leveraged_etf_underlyings"]
+notes = """
+Use point-in-time ETF AUM and prospectus leverage; do not infer leverage from
+later data. Include delisted/closed leveraged ETFs to avoid survivorship bias in
+the flow estimate. Model closing-auction and last-30-minute impact explicitly;
+the edge lives in that impact, so unrealistic fill assumptions will manufacture
+a false positive. Concentrated single-name leveraged ETFs (e.g. single-stock 2x)
+are excluded from the long-only basket version to keep liquidity high.
+"""
+
+[threshold]
+min_deflated_sharpe = 0.5
+max_drawdown = 0.15
+min_trade_count = 250
+max_concentration = 0.34
+max_turnover = 252.0
+cost_survival_multiple = 3.0
+
+[window]
+kind = "walk_forward"
+train = "756d"
+test = "252d"
+step = "252d"
+anchored = false
